@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Poker Banque</title>
+<style>
+  :root { --bg:#0e3b2a; --card:#145238; --acc:#f5c542; --txt:#f4f4f0; --bad:#d9534f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--txt); padding:16px; }
+  h1 { margin:0 0 12px; font-size:22px; }
+  .card { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .pot { text-align:center; font-size:34px; color:var(--acc); font-weight:700; }
+  .chips { text-align:center; font-size:20px; }
+  input { width:100%; padding:14px; font-size:18px; border-radius:10px; border:0; margin-bottom:10px; }
+  button { padding:14px; font-size:17px; border:0; border-radius:10px; background:var(--acc); color:#222; font-weight:600; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  .fold { background:var(--bad); color:#fff; }
+  .p { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid #ffffff22; }
+  .p.me { color:var(--acc); } .folded { opacity:.45; text-decoration:line-through; }
+  .log { font-size:13px; opacity:.8; max-height:140px; overflow:auto; }
+  #err { color:#ffb3b0; min-height:20px; text-align:center; }
+</style>
+</head>
+<body>
+<h1>♠ Poker Banque</h1>
+
+<div id="join" class="card" hidden>
+  <input id="name" placeholder="Ton prénom" maxlength="20" autocomplete="off">
+  <button style="width:100%" onclick="join()">S'asseoir à la table</button>
+</div>
+
+<div id="game" hidden>
+  <div class="card">
+    <div class="pot" id="pot">0</div>
+    <div style="text-align:center;opacity:.7">pot</div>
+    <div class="chips" id="mine"></div>
+  </div>
+  <div class="card">
+    <input id="amount" type="number" inputmode="numeric" placeholder="Montant à miser">
+    <div class="row">
+      <button onclick="bet()">Miser</button>
+      <button onclick="act('call')" id="callBtn">Suivre</button>
+      <button class="fold" onclick="act('fold')">Se coucher</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button onclick="quick(0.5)">½ pot</button>
+      <button onclick="quick(1)">Pot</button>
+      <button onclick="allin()">Tapis</button>
+    </div>
+    <div id="err"></div>
+  </div>
+  <div class="card" id="players"></div>
+  <div class="card log" id="log"></div>
+</div>
+
+<script>
+let me = null, state = null;
+try { me = localStorage.getItem('pokerId'); } catch (e) {}
+const $ = id => document.getElementById(id);
+
+async function api(path, params) {
+  const q = new URLSearchParams(params || {}).toString();
+  const r = await fetch('/api/' + path + (q ? '?' + q : ''), { cache: 'no-store' });
+  return r.json();
+}
+async function join() {
+  const name = $('name').value.trim(); if (!name) return;
+  const r = await api('join', { name });
+  me = r.id; try { localStorage.setItem('pokerId', me); } catch (e) {}
+  refresh();
+}
+async function send(path, extra) {
+  const r = await api(path, Object.assign({ id: me }, extra || {}));
+  $('err').textContent = r.ok ? '' : r.error;
+  refresh();
+}
+function bet() { send('bet', { amount: $('amount').value }); $('amount').value = ''; }
+function act(a) { send(a); }
+function mine() { return state && state.players.find(p => p.id === me); }
+function quick(f) { $('amount').value = Math.max(1, Math.round(state.pot * f)); }
+function allin() { const m = mine(); if (m) $('amount').value = m.chips; }
+
+async function refresh() {
+  try { state = await api('state'); } catch (e) { $('err').textContent = 'Connexion perdue…'; return; }
+  const m = mine();
+  $('join').hidden = !!m; $('game').hidden = !m;
+  if (!m) return;
+  $('pot').textContent = state.pot;
+  $('mine').textContent = 'Tes jetons : ' + m.chips + (m.bet ? '  (misé ce tour : ' + m.bet + ')' : '');
+  const diff = state.toCall - m.bet;
+  $('callBtn').textContent = diff > 0 ? 'Suivre ' + Math.min(diff, m.chips) : 'Check';
+  $('players').innerHTML = state.players.map(p =>
+    '<div class="p ' + (p.id === me ? 'me ' : '') + (p.folded ? 'folded' : '') + '"><span>' +
+    esc(p.name) + '</span><span>' + p.chips + (p.bet ? ' · mise ' + p.bet : '') + '</span></div>').join('');
+  $('log').innerHTML = state.log.map(esc).join('<br>');
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+refresh(); setInterval(refresh, 1500);
+</script>
+</body>
+</html>
